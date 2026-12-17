@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pobieranie filmów z YouTube</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body { max-width: 720px; margin: 40px auto; padding: 0 20px; background: #f5f5f5; }
+    h1 { font-size: 1.5rem; }
+    input { width: 100%; padding: 12px; font-size: 1rem; border: 1px solid #ccc; border-radius: 6px; }
+    button { margin-top: 12px; padding: 12px 24px; font-size: 1rem; background: #1a73e8; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    button:disabled { background: #999; cursor: not-allowed; }
+    #info { margin-top: 24px; background: #fff; padding: 16px; border-radius: 8px; display: none; }
+    #info img { max-width: 160px; border-radius: 4px; }
+    .quality-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .quality-btn { padding: 8px 16px; border: 1px solid #1a73e8; background: #fff; color: #1a73e8; border-radius: 6px; cursor: pointer; }
+    .quality-btn:hover { background: #1a73e8; color: #fff; }
+    #status { margin-top: 16px; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Pobieranie filmów z YouTube</h1>
+  <input id="url" type="text" placeholder="Wklej link do filmu z YouTube">
+  <button id="fetchBtn">Pobierz informacje</button>
+  <div id="status"></div>
+
+  <div id="info">
+    <img id="thumb" alt="Miniatura">
+    <h3 id="title"></h3>
+    <p>Dostępne rozdzielczości (wybierz, aby pobrać):</p>
+    <div class="quality-list" id="qualities"></div>
+  </div>
+
+  <script>
+    const urlInput = document.getElementById('url');
+    const fetchBtn = document.getElementById('fetchBtn');
+    const status = document.getElementById('status');
+    const infoDiv = document.getElementById('info');
+    const titleEl = document.getElementById('title');
+    const thumbEl = document.getElementById('thumb');
+    const qualitiesEl = document.getElementById('qualities');
+
+    fetchBtn.onclick = async () => {
+      const url = urlInput.value.trim();
+      if (!url) return alert('Wprowadź link');
+
+      status.textContent = 'Pobieranie informacji...';
+      infoDiv.style.display = 'none';
+      fetchBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/info', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        titleEl.textContent = data.title;
+        thumbEl.src = data.thumbnail;
+        qualitiesEl.innerHTML = '';
+
+        data.heights.forEach(h => {
+          const btn = document.createElement('button');
+          btn.className = 'quality-btn';
+          btn.textContent = h >= 2160 ? `${h}p (4K)` : `${h}p`;
+          btn.onclick = () => downloadVideo(url, h, btn);
+          qualitiesEl.appendChild(btn);
+        });
+
+        infoDiv.style.display = 'block';
+        status.textContent = '';
+      } catch (e) {
+        status.textContent = 'Błąd: ' + e.message;
+      } finally {
+        fetchBtn.disabled = false;
+      }
+    };
+
+    async function downloadVideo(url, height, btn) {
+      btn.disabled = true;
+      btn.textContent = 'Pobieranie...';
+      status.textContent = `Pobieranie ${height}p, scalanie, poczekaj...`;
+
+      try {
+        const res = await fetch('/api/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, height })
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error);
+        }
+
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `video_${height}p.mp4`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        status.textContent = 'Pobieranie zakończone';
+      } catch (e) {
+        status.textContent = 'Błąd: ' + e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = height >= 2160 ? `${height}p (4K)` : `${height}p`;
+      }
+    }
+  </script>
+</body>
+</html>
